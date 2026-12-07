@@ -41,4 +41,9 @@ jobs:
           else
             git commit -m "chore: mirror huangguo-publish.js $(date -u +%Y-%m-%dT%H:%M)Z"
             git push
+            # jsDelivr 对分支引用缓存很狠（可达半天），有变更才刷新，
+            # 客户端才能分钟级跟上换代；raw/gh-proxy 通道本身无缓存问题
+            for h in cdn.jsdelivr.net fastly.jsdelivr.net testingcf.jsdelivr.net gcore.jsdelivr.net; do
+              curl -fsS -m 15 "https://purge.jsdelivr.net/gh/LSvKing/hongguo-juku-dist@main/huangguo-publish.js" >/dev/null 2>&1 && break
+            done || echo "::warning::jsdelivr purge 失败，缓存最长滞留数小时"
           fi
