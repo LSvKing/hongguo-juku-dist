@@ -1,0 +1,44 @@
+name: Mirror huangguo publish.js
+
+# 黄果发布页 huangguoai.pages.dev 在境内被 DNS 投毒 + SNI 阻断，客户端裸网读不到。
+# Actions runner 在境外不受限，定时把 publish.js 原样搬进本仓，
+# 客户端经 jsDelivr/gh-proxy 读取（境内裸网实测可达），实现换代自动跟随。
+
+on:
+  schedule:
+    - cron: '17 */6 * * *'   # 每 6 小时，避开整点
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch publish.js
+        run: |
+          set -euo pipefail
+          # 发布页 HTML 里带版本查询串，先找真名再抓；失败直接拿裸名
+          HTML=$(curl -fsSL -m 20 https://huangguoai.pages.dev/ || true)
+          SRC=$(printf '%s' "$HTML" | grep -oE '<script[^>]+src="[^"]*publish\.js[^"]*"' | head -1 | sed -E 's/.*src="([^"]+)".*/\1/' || true)
+          SRC=${SRC:-publish.js}
+          echo "publish script: $SRC"
+          curl -fsSL -m 20 "https://huangguoai.pages.dev/$SRC" -o huangguo-publish.js
+          # 最起码得包含 urls 数组，否则就是抓到错误页，别污染仓库
+          grep -q "var urls" huangguo-publish.js || { echo "::error::publish.js 内容不像真的，放弃提交"; exit 1; }
+          head -c 200 huangguo-publish.js
+
+      - name: Commit if changed
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add huangguo-publish.js
+          if git diff --cached --quiet; then
+            echo "无变化"
+          else
+            git commit -m "chore: mirror huangguo-publish.js $(date -u +%Y-%m-%dT%H:%M)Z"
+            git push
+          fi
